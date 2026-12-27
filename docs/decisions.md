@@ -49,5 +49,10 @@ the command doesn't reach a new provider.
 
 ## A subagent follows its main session
 
-OpenCode gives a subagent its own rules. If the main session's rules allow a request without asking, the plugin allows it
-for the subagents of that session too. If the main session would ask, the request gets a normal review.
+OpenCode gives a subagent its own rules. If the main session's rules allow a request, the plugin allows it for the
+subagents of that session too, without asking a model. This covers every permission action, not only the ones in
+`actions`: a session set to never ask shouldn't be interrupted by its subagents. An `ask` rule on the subagent itself
+therefore has no effect in such a session, while its `deny` rules still apply.
+
+If the main session doesn't allow the request, it is handled as usual. The main session is checked before the reused
+verdicts, because sessions share those and can have different rules.

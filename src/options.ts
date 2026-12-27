@@ -9,7 +9,7 @@ export interface ModelRef {
 export interface CheckerOptions {
   /** Models to ask, in order; the next one is tried when one fails. */
   models: ModelRef[]
-  /** Permission actions the checker reviews; everything else is left to the user. */
+  /** Permission actions the models review; the others go to the user, unless a subagent's main session allows them. */
   actions: string[]
   /** Folders where the agent may run scripts it wrote without the model seeing them, besides the project. */
   trustedPaths: string[]

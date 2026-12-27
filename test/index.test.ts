@@ -25,6 +25,8 @@ function fakeContext(answer: string | ((model: Model) => string)) {
     session: {
       get: async ({ sessionID }: { sessionID: string }) => {
         if (sessionID === "ses_main") return { agent: "builder" }
+        if (sessionID === "ses_noperms") return { agent: "Build-NoPerms" }
+        if (sessionID === "ses_noperms_sub") return { parentID: "ses_noperms", agent: "general" }
         if (sessionID === "ses_sub") {
           return {
             parentID: "ses_main",
@@ -40,8 +42,9 @@ function fakeContext(answer: string | ((model: Model) => string)) {
       get: async ({ agentID }: { agentID: string }) => ({
         location: { directory: "/home/dev/projects/app" },
         data: {
-          permissions:
-            agentID === "builder" ? [{ action: "*", resource: "*", effect: "allow" as const }] : [],
+          permissions: ["builder", "Build-NoPerms"].includes(agentID)
+            ? [{ action: "*", resource: "*", effect: "allow" as const }]
+            : [],
         },
       }),
     },
@@ -117,6 +120,19 @@ test("the plugin allows a subagent request the main session already allows", asy
     const logged = JSON.parse(fs.readFileSync(logFile, "utf8"))
     assert.equal(logged.model, undefined)
     assert.equal(logged.reason, "the main session (builder) does not ask for approval")
+  } finally {
+    cleanupDir()
+  }
+})
+
+test("the plugin allows a subagent of Build-NoPerms to read .env", async () => {
+  const { ctx, hooks, asked, cleanupDir } = fakeContext("ASK: should not get here")
+  try {
+    await plugin.setup(ctx as any)
+    const event = { sessionID: "ses_noperms_sub", action: "read", resources: [".env"], effect: "ask" }
+    await hooks.get("permission.evaluate")!(event)
+    assert.equal(event.effect, "allow")
+    assert.deepEqual(asked, [])
   } finally {
     cleanupDir()
   }

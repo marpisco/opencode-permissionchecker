@@ -234,6 +234,82 @@ test("judges the request and records the error when the main session cannot be r
   assert.deepEqual(decisions[0].errors, ["main session: unknown session"])
 })
 
+test("allows an action it does not review when the main session allows it", async () => {
+  const { checker, prompts, decisions } = setup("ASK: should not get here", {}, {
+    mainSessionAllows: async () => "the main session (builder) does not ask for approval",
+  })
+  const event = request({ action: "read", resources: [".env"] })
+  await checker.evaluate(event)
+  assert.equal(event.effect, "allow")
+  assert.equal(event.message, "permissionchecker (no model): the main session (builder) does not ask for approval")
+  assert.equal(prompts.length, 0)
+  assert.equal(decisions.length, 1)
+  assert.equal(decisions[0].cached, false)
+  assert.equal(decisions[0].promptChars, 0)
+})
+
+test("leaves an action it does not review alone when the main session does not allow it or cannot be read", async () => {
+  const lookups = [
+    async () => undefined,
+    async () => {
+      throw new Error("unknown session")
+    },
+  ]
+  for (const mainSessionAllows of lookups) {
+    const { checker, prompts, decisions } = setup("ALLOW: routine", {}, { mainSessionAllows })
+    const event = request({ action: "read", resources: [".env"] })
+    await checker.evaluate(event)
+    assert.equal(event.effect, "ask")
+    assert.equal(event.message, undefined)
+    assert.equal(prompts.length, 0)
+    assert.equal(decisions.length, 0)
+  }
+})
+
+test("does not reuse another session's ASK when the main session allows the request", async () => {
+  const { checker, prompts } = setup("ASK: risky", {}, {
+    mainSessionAllows: async ({ sessionID }) => (sessionID === "ses_sub" ? "allowed by the main session" : undefined),
+  })
+  await checker.evaluate(request())
+  const event = request({ sessionID: "ses_sub" })
+  await checker.evaluate(event)
+  assert.equal(event.effect, "allow")
+  assert.equal(prompts.length, 1)
+})
+
+test("does not reuse an inherited allow for a session that has to be judged", async () => {
+  const { checker, prompts } = setup("ASK: risky", {}, {
+    mainSessionAllows: async ({ sessionID }) => (sessionID === "ses_sub" ? "allowed by the main session" : undefined),
+  })
+  await checker.evaluate(request({ sessionID: "ses_sub" }))
+  const event = request()
+  await checker.evaluate(event)
+  assert.equal(event.effect, "ask")
+  assert.equal(prompts.length, 1)
+})
+
+test("does not keep a lookup error with the verdict it was logged with", async () => {
+  let broken = true
+  const { checker, decisions } = setup("ALLOW: routine", {}, {
+    mainSessionAllows: async () => {
+      if (broken) throw new Error("unknown session")
+      return undefined
+    },
+  })
+  await checker.evaluate(request())
+  await checker.evaluate(request())
+  broken = false
+  await checker.evaluate(request())
+  assert.deepEqual(
+    decisions.map((decision) => [decision.cached, decision.errors]),
+    [
+      [false, ["main session: unknown session"]],
+      [true, ["main session: unknown session"]],
+      [true, []],
+    ],
+  )
+})
+
 test("records every decision", async () => {
   const { checker, decisions } = setup("ASK: deletes outside the project")
   checker.rememberCall("call_1", { tool: "shell", input: { command: "rm /home/dev/x" } })

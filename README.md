@@ -81,7 +81,7 @@ The `ask` rule matters: OpenCode allows every shell command by default, and then
 | Option | Default | What it does |
 |---|---|---|
 | `models` | required | Models to ask, in order, as `provider/model` or `provider/model#variant` |
-| `actions` | `["shell", "external_directory"]` | Permission actions to review. The others go to you |
+| `actions` | `["shell", "external_directory"]` | Permission actions the models review. The others go to you, unless a subagent's main session allows them |
 | `trustedPaths` | `[]` | Folders, besides the project, where scripts may run without the model seeing inside them |
 | `approvedCommands` | git, except force pushes, `reset --hard`, `clean` and deleting remote branches | Commands your rules already allow, described in English. The model ignores them in a longer command |
 | `timeoutMs` | `20000` | Time each model gets to answer |
@@ -90,7 +90,23 @@ The `ask` rule matters: OpenCode allows every shell command by default, and then
 
 Keep `approvedCommands` in step with your `allow` rules. Neither updates the other.
 
-A subagent follows its main session: if that session's rules allow a command without asking, the subagent isn't asked either.
+A subagent follows its main session: if that session's rules allow a request, the plugin allows it for the subagent too, without asking a model. This covers every permission action, not only the ones in `actions`. So in such a session an `ask` rule on the subagent itself has no effect, but its `deny` rules still apply.
+
+For a session that never asks, create an agent such as `~/.config/opencode/agents/build-noperms.md` and pick it as the main agent:
+
+```markdown
+---
+name: Build-NoPerms
+description: Builds without asking for permission
+mode: primary
+permissions:
+  - action: "*"
+    resource: "*"
+    effect: allow
+---
+```
+
+**Nothing is reviewed in that session or its subagents, by you or by a model.**
 
 ## Privacy
 

@@ -73,12 +73,6 @@ export function createChecker(deps: CheckerDeps) {
     const previous = verdicts.get(key)
     if (previous && now() - previous.at < reuseMs) return { judgement: previous.judgement, cached: true, promptChars: 0 }
 
-    const inherited = await inheritedAllow(event)
-    if (inherited.reason) {
-      const errors = inherited.error ? [inherited.error] : []
-      return { judgement: { verdict: "allow", reason: inherited.reason, errors }, cached: false, promptChars: 0 }
-    }
-
     const command = shellCommand(call)
     if (command !== undefined && command.length > MAX_COMMAND_CHARS) {
       const reason = `command too long to review (${command.length} characters)`
@@ -103,19 +97,18 @@ export function createChecker(deps: CheckerDeps) {
       options.timeoutMs,
       sessionModel ? () => sessionModel(event.sessionID) : undefined,
     )
-    // The lookup error rides along with the models' decision, so a broken shortcut is visible in the log.
-    if (inherited.error) judgement.errors.unshift(inherited.error)
     for (const [entry, value] of verdicts) if (now() - value.at >= reuseMs) verdicts.delete(entry)
     if (judgement.model) verdicts.set(key, { judgement, at: now() })
     return { judgement, cached: false, promptChars: prompt.length }
   }
 
   /** The main session answers first: a subagent of a session without approvals is not asked again. */
-  async function inheritedAllow(event: Evaluation): Promise<{ reason?: string; error?: string }> {
+  async function inheritedAllow(event: Evaluation): Promise<{ judgement?: Judgement; error?: string }> {
     const mainSessionAllows = deps.mainSessionAllows
     if (!mainSessionAllows) return {}
     try {
-      return { reason: await mainSessionAllows({ sessionID: event.sessionID, action: event.action, resources: event.resources }) }
+      const reason = await mainSessionAllows({ sessionID: event.sessionID, action: event.action, resources: event.resources })
+      return reason ? { judgement: { verdict: "allow", reason, errors: [] } } : {}
     } catch (error) {
       return { error: `main session: ${error instanceof Error ? error.message : String(error)}` }
     }
@@ -132,9 +125,15 @@ export function createChecker(deps: CheckerDeps) {
     },
 
     async evaluate(event: Evaluation): Promise<void> {
-      if (event.effect !== "ask" || !options.actions.includes(event.action)) return
+      if (event.effect !== "ask") return
       const call = event.source ? calls.get(event.source.id) : undefined
-      const { judgement, cached, promptChars } = await decide(event, call)
+      // Before the cache, which sessions share: this answer belongs to one session only.
+      const inherited = await inheritedAllow(event)
+      if (!inherited.judgement && !options.actions.includes(event.action)) return
+      const { judgement, cached, promptChars } = inherited.judgement
+        ? { judgement: inherited.judgement, cached: false, promptChars: 0 }
+        : await decide(event, call)
+      const errors = cached ? [] : judgement.errors
       if (judgement.verdict === "allow") event.effect = "allow"
       event.message = `${MESSAGE_PREFIX} (${judgement.model ?? "no model"}): ${judgement.reason}`
       deps.log({
@@ -148,7 +147,8 @@ export function createChecker(deps: CheckerDeps) {
         model: judgement.model,
         cached,
         promptChars,
-        errors: cached ? [] : judgement.errors,
+        // The lookup error rides along with the decision, so a broken shortcut is visible in the log.
+        errors: inherited.error ? [inherited.error, ...errors] : errors,
       })
     },
   }
