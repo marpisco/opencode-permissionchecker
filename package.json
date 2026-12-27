@@ -1,0 +1,22 @@
+{
+  "name": "opencode-permissionchecker",
+  "version": "1.0.0",
+  "description": "OpenCode plugin that asks a cheap model to approve routine commands and leaves risky ones to the user.",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/marpisco/opencode-permissionchecker.git"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\"",
+    "eval": "node scripts/eval-models.ts"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
